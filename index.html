@@ -228,7 +228,7 @@ fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 // Paleta escolhida por diferença de cor (ΔE2000 ≥ 20 entre qualquer par): nenhuma fica parecida com outra.
 // Mostrada em Ajustes: confirma se o aparelho já carregou a versão nova
-const VERSAO='2026.12.16-14 (tipos de plantão)';
+const VERSAO='2026.12.16-15 (cadastros só com plantões lançados)';
 const PALETA=[['Vermelho','#e11d2e'],['Laranja','#f97316'],['Amarelo','#facc15'],['Lima','#84cc16'],['Verde','#15803d'],
   ['Turquesa','#14b8a6'],['Azul-claro','#38bdf8'],['Azul','#007aff'],['Azul-marinho','#172554'],['Roxo','#7c3aed'],
   ['Magenta','#ff00ff'],['Rosa','#f9a8d4'],['Marrom','#8e5a2e'],['Vinho','#800000'],['Cinza','#9ca3af']];
@@ -636,14 +636,9 @@ function horasPlantao(p){const ms=parseDT(p.fim)-parseDT(p.inicio);return ms>0?m
 // Horas de um plantão cadastrado a partir do horário (19:00–07:00 = 12 h)
 function horasModelo(m){const [a,b]=[m.hini,m.hfim].map(h=>{const [x,y]=String(h||'0:0').split(':').map(Number);return x*60+(y||0);});let d=b-a;if(d<=0)d+=1440;return d/60;}
 function fmtHoras(h){const t=Math.round(h*60),hh=Math.floor(t/60),mm=t%60;return mm?`${hh}h${String(mm).padStart(2,'0')}`:`${hh}h`;}
-// Quantas vezes um tipo de plantão foi usado no mês visto (ligados a ele, ou antigos do mesmo local e nome)
-function usosNoMes(m){
-  return db.plantoes.filter(p=>doMes(p)&&(p.modeloId?p.modeloId===m.id:((p.localId||null)===(m.localId||null)&&chaveNome(p.nome)===chaveNome(m.nome)))).length;
-}
 function itemModelo(m){
-  const n=usosNoMes(m);
   return `<div class="item-modelo" onclick="editarModelo('${m.id}')" style="border-left:4px solid ${m.cor}">
-    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}${n?` · usado ${n}× em ${MESES[mes.getMonth()].toLowerCase()}`:''}</small></span>
+    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}</small></span>
     <span class="valor">${dinheiro(m.valor)}</span></div>`;
 }
 // Um plantão lançado, com a data; tocar abre o cadastro completo dele
@@ -654,40 +649,48 @@ function itemLancado(p){
     <div class="info"><b>${esc(p.nome||'Sem nome')}</b><small class="muted">${hora(p.inicio)} – ${hora(p.fim)} · ${fmtHoras(horasPlantao(p))}</small></div>
     <span class="valor">${dinheiro(p.valor)}</span></div>`;
 }
+// Cadastros: só os plantões já lançados, por local e mês (os tipos de plantão ficam em Ajustes)
+function cardLocalMes(titulo,cor,ps,localId){
+  const tot=ps.reduce((s,p)=>s+Number(p.valor||0),0);
+  const horas=ps.reduce((s,p)=>s+horasPlantao(p),0);
+  return `<div class="card" style="border-left:5px solid ${cor};cursor:default">
+    <div class="linha"><span class="nome" style="margin:0;${localId?'cursor:pointer':''}" ${localId?`onclick="editarLocal('${localId}')"`:''}>${esc(titulo)}</span>
+    ${localId?`<button class="chip" onclick="abrirResumo('${localId}')">${ic('nota')}Nota</button>`:''}</div>
+    <div class="resumo-local">
+      <div><small>Plantões</small><b>${ps.length}</b></div>
+      <div><small>Horas</small><b>${fmtHoras(horas)}</b></div>
+      <div><small>Valor</small><b>${dinheiro(tot)}</b></div>
+    </div>
+    ${ps.length?`<div class="titulo-sec" style="margin:14px 0 2px">Plantões de ${MESES[mes.getMonth()].toLowerCase()}</div>${ps.slice().sort((a,b)=>a.inicio.localeCompare(b.inicio)).map(itemLancado).join('')}`
+      :`<p class="muted" style="margin:12px 0 0">Nenhum plantão em ${MESES[mes.getMonth()].toLowerCase()}.</p>`}
+  </div>`;
+}
 function vLocais(){
-  const modelos=db.modelos||[];
   let h=`<div class="acoes-cal" style="margin-bottom:6px">
     <button class="btn primary" onclick="editarLocal()">${ic('mais')}Novo local</button>
     <button class="btn soft" style="grid-column:1/-1" onclick="abrirResumo('todos')">${ic('nota')}Resumo geral para nota fiscal</button>
   </div>`;
   if(db.locais.length)h+=`<div class="painel" style="padding:10px 12px;margin-top:6px">${mesNav().replace('class="mesnav"','class="mesnav" style="margin:0"')}</div><div class="titulo-sec">Seus locais</div>`;
-  if(!db.locais.length)h+='<p class="vazio">Cadastre um local (ex.: Hospital Tricentenário) e depois crie os plantões dentro dele.</p>';
-  h+=db.locais.map(l=>{
-    const ps=db.plantoes.filter(p=>p.localId===l.id&&doMes(p));
-    const tot=ps.reduce((s,p)=>s+Number(p.valor||0),0);
-    const horas=ps.reduce((s,p)=>s+horasPlantao(p),0);
-    const ms=modelos.filter(m=>m.localId===l.id);
-    return `<div class="card" style="border-left:5px solid ${l.cor};cursor:default">
-      <div class="linha"><span class="nome" style="margin:0;cursor:pointer" onclick="editarLocal('${l.id}')">${esc(l.nome)}</span>
-      <button class="chip" onclick="abrirResumo('${l.id}')">${ic('nota')}Nota</button></div>
-      <div class="resumo-local">
-        <div><small>Plantões</small><b>${ps.length}</b></div>
-        <div><small>Horas</small><b>${fmtHoras(horas)}</b></div>
-        <div><small>Valor</small><b>${dinheiro(tot)}</b></div>
-      </div>
-      ${ps.length?`<div class="titulo-sec" style="margin:14px 0 2px">Plantões de ${MESES[mes.getMonth()].toLowerCase()}</div>${ps.slice().sort((a,b)=>a.inicio.localeCompare(b.inicio)).map(itemLancado).join('')}`:''}
-      <div class="titulo-sec" style="margin:16px 0 0">Tipos de plantão</div>
-      <p class="muted" style="font-size:12.5px;margin:2px 0 0">Modelos para lançar mais rápido. Não têm data: os dias ficam nos plantões do mês, acima.</p>
-      ${ms.length?ms.map(itemModelo).join(''):'<p class="muted" style="margin:6px 0">Nenhum plantão neste local ainda.</p>'}
-      <button class="btn soft" style="width:100%;margin-top:10px" onclick="editarModelo(null,'${l.id}')">${ic('mais')}Novo tipo de plantão em ${esc(l.nome)}</button>
-    </div>`;
-  }).join('');
-  const semLocal=modelos.filter(m=>!m.localId);
-  if(semLocal.length){
-    h+=`<div class="card" style="cursor:default"><div class="nome" style="margin:0">Sem local</div>${semLocal.map(itemModelo).join('')}</div>`;
-  }
-  h+=`<button class="btn" style="width:100%;margin-top:6px" onclick="editarModelo()">${ic('mais')}Novo tipo de plantão sem local</button>`;
+  if(!db.locais.length)h+='<p class="vazio">Cadastre um local (ex.: Hospital Tricentenário). Os plantões são lançados pelo calendário.</p>';
+  h+=db.locais.map(l=>cardLocalMes(l.nome,l.cor,db.plantoes.filter(p=>p.localId===l.id&&doMes(p)),l.id)).join('');
+  const semLocal=db.plantoes.filter(p=>!local(p.localId)&&doMes(p));
+  if(semLocal.length)h+=cardLocalMes('Sem local','#9ca3af',semLocal,null);
   return h;
+}
+
+/* Tipos de plantão (modelos): só para ver, editar e excluir; criar é pelo calendário */
+function gerenciarTipos(){
+  const ms=db.modelos||[];
+  const grupos=[...db.locais.map(l=>({id:l.id,nome:l.nome})),{id:null,nome:'Sem local'}];
+  const corpo=grupos.map(g=>{
+    const doLocal=ms.filter(m=>(m.localId||null)===g.id&&(g.id||!local(m.localId)));
+    return doLocal.length?`<div class="titulo-sec" style="margin:14px 0 2px">${esc(g.nome)}</div>${doLocal.map(itemModelo).join('')}`:'';
+  }).join('');
+  abrirForm(`
+    <h2>Tipos de plantão</h2>
+    <p class="muted" style="margin:0 0 6px">Modelos usados para lançar plantões no calendário. Toque num tipo para mudar valor, horário ou cor, ou para excluir. Para criar um novo, use "Cadastrar novo plantão" no calendário.</p>
+    ${corpo||'<p class="vazio">Nenhum tipo de plantão ainda.</p>'}
+    <div class="acoes"><div class="direita"><button class="btn" onclick="fechar()">Fechar</button></div></div>`);
 }
 
 function vAjustes(){
@@ -702,6 +705,11 @@ function vAjustes(){
     <button class="btn primary" style="width:100%" onclick="verUsuarios()">Ver usuários do app</button>
     <div id="adm"></div>
   </div>`:''}
+  <div class="titulo-sec">Tipos de plantão</div>
+  <div class="painel">
+    <p class="muted" style="margin:0 0 12px">Os modelos que você usa para lançar plantões no calendário.</p>
+    <button class="btn soft" style="width:100%" onclick="gerenciarTipos()">Ver e editar tipos de plantão</button>
+  </div>
   <div class="titulo-sec">Aplicativo</div>
   <div class="painel">
     <p class="muted" style="margin:0 0 12px">${appInstalado()?'O app está instalado neste aparelho.':'Deixe o app na tela inicial do celular, com ícone próprio.'}</p>
