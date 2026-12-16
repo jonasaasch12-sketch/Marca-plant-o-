@@ -31,7 +31,7 @@
   --ok:#4ade80;--ok-soft:#0f3320;--no:#fb7185;--no-soft:#3b1520;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25);
 }
-html .btn.soft,html .btn.link{color:var(--primary-2)}
+html .btn.soft,html .btn.link,html .chip-dia{color:var(--primary-2)}
 html nav button.on,html .dia.hoje{color:var(--primary-2)}
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -168,6 +168,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0
 .resumo-local div{background:var(--card-2);border-radius:12px;padding:8px 10px}
 .resumo-local small{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
 .resumo-local b{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dias-linha{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.chip-dia{min-width:32px;height:30px;padding:0 8px;border:0;border-radius:9px;background:var(--primary-soft);color:var(--primary);font-weight:700;font-size:13.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+.lancados{display:flex;flex-direction:column;gap:6px}
+.lancados button{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);font-size:14.5px;text-align:left;cursor:pointer}
 .item-modelo{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-top:8px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--card-2)}
 .grupo-local{font-weight:700;margin:14px 0 6px;padding-left:8px;border-left:4px solid var(--primary)}
 
@@ -220,7 +224,7 @@ fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 // Paleta escolhida por diferença de cor (ΔE2000 ≥ 20 entre qualquer par): nenhuma fica parecida com outra.
 // Mostrada em Ajustes: confirma se o aparelho já carregou a versão nova
-const VERSAO='2026.12.16-11 (horas por local)';
+const VERSAO='2026.12.16-12 (dias nos cadastros)';
 const PALETA=[['Vermelho','#e11d2e'],['Laranja','#f97316'],['Amarelo','#facc15'],['Lima','#84cc16'],['Verde','#15803d'],
   ['Turquesa','#14b8a6'],['Azul-claro','#38bdf8'],['Azul','#007aff'],['Azul-marinho','#172554'],['Roxo','#7c3aed'],
   ['Magenta','#ff00ff'],['Rosa','#f9a8d4'],['Marrom','#8e5a2e'],['Vinho','#800000'],['Cinza','#9ca3af']];
@@ -628,10 +632,30 @@ function horasPlantao(p){const ms=parseDT(p.fim)-parseDT(p.inicio);return ms>0?m
 // Horas de um plantão cadastrado a partir do horário (19:00–07:00 = 12 h)
 function horasModelo(m){const [a,b]=[m.hini,m.hfim].map(h=>{const [x,y]=String(h||'0:0').split(':').map(Number);return x*60+(y||0);});let d=b-a;if(d<=0)d+=1440;return d/60;}
 function fmtHoras(h){const t=Math.round(h*60),hh=Math.floor(t/60),mm=t%60;return mm?`${hh}h${String(mm).padStart(2,'0')}`:`${hh}h`;}
+// Plantões lançados a partir de um cadastro (ligados a ele, ou antigos do mesmo local e nome)
+function lancadosDoModelo(m,soMes){
+  return db.plantoes.filter(p=>(p.modeloId?p.modeloId===m.id:((p.localId||null)===(m.localId||null)&&chaveNome(p.nome)===chaveNome(m.nome)))&&(!soMes||doMes(p)))
+    .sort((a,b)=>a.inicio.localeCompare(b.inicio));
+}
+// Botões com os dias do mês; tocar abre o calendário naquele dia
+function chipsDias(lista){
+  const dias=[...new Set(lista.map(diaDe))];
+  return dias.map(d=>`<button class="chip-dia" onclick="event.stopPropagation();abrirDia('${d}')" title="${dataBR(d+'T00:00')}">${+d.slice(8)}</button>`).join('');
+}
+function abrirDia(d){
+  fechar();
+  const [y,m]=d.split('-').map(Number);
+  diaSel=d;mes=new Date(y,m-1,1);aba='cal';render();
+  const t=document.querySelector('#conteudo h3.sub');
+  if(t)t.scrollIntoView({behavior:'smooth',block:'start'});else window.scrollTo(0,0);
+}
 function itemModelo(m){
-  return `<div class="item-modelo" onclick="editarModelo('${m.id}')" style="border-left:4px solid ${m.cor}">
+  const ls=lancadosDoModelo(m,true);
+  return `<div class="item-modelo" onclick="editarModelo('${m.id}')" style="border-left:4px solid ${m.cor};flex-wrap:wrap">
     <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}</small></span>
-    <span class="valor">${dinheiro(m.valor)}</span></div>`;
+    <span class="valor">${dinheiro(m.valor)}</span>
+    <div class="dias-linha">${ls.length?`<small class="muted">Dias em ${MESES[mes.getMonth()].toLowerCase()}:</small>${chipsDias(ls)}`:`<small class="muted">Nenhum dia em ${MESES[mes.getMonth()].toLowerCase()}</small>`}</div>
+  </div>`;
 }
 function vLocais(){
   const modelos=db.modelos||[];
@@ -654,6 +678,7 @@ function vLocais(){
         <div><small>Horas</small><b>${fmtHoras(horas)}</b></div>
         <div><small>Valor</small><b>${dinheiro(tot)}</b></div>
       </div>
+      ${ps.length?`<div class="dias-linha" style="margin-top:10px"><small class="muted">Dias com plantão:</small>${chipsDias(ps)}</div>`:''}
       <div class="titulo-sec" style="margin:14px 0 2px">Plantões cadastrados</div>
       ${ms.length?ms.map(itemModelo).join(''):'<p class="muted" style="margin:6px 0">Nenhum plantão neste local ainda.</p>'}
       <button class="btn soft" style="width:100%;margin-top:10px" onclick="editarModelo(null,'${l.id}')">${ic('mais')}Plantão em ${esc(l.nome)}</button>
@@ -1245,6 +1270,14 @@ function usarModeloNoDia(id){
   aba='cal';
   formPlantao(base,true);
 }
+function blocoLancados(m){
+  const ls=lancadosDoModelo(m,true);
+  const sem=['dom','seg','ter','qua','qui','sex','sáb'];
+  return `<label>Lançados em ${MESES[mes.getMonth()].toLowerCase()} de ${mes.getFullYear()}</label>
+  ${ls.length?`<div class="lancados">${ls.map(p=>`<button type="button" onclick="abrirDia('${diaDe(p)}')"><b>${dataBR(p.inicio).slice(0,5)}</b> <span class="muted">${sem[parseDT(p.inicio).getDay()]}</span><span>${hora(p.inicio)} – ${hora(p.fim)}</span><span class="pill ${p.pago?'ok':'no'}" style="cursor:inherit">${p.pago?'Pago':'Não pago'}</span></button>`).join('')}</div>
+  <p class="muted" style="font-size:12.5px;margin:6px 0 0">Toque num dia para abrir no calendário.</p>`
+  :`<p class="muted" style="margin:0">Nenhum plantão deste cadastro neste mês.</p>`}`;
+}
 function editarModelo(id,localPreset){
   const lp=localPreset?local(localPreset):null;
   const m=id?(db.modelos||[]).find(x=>x.id===id):{id:'',nome:'',localId:localPreset||'',cor:lp?lp.cor:COR_PADRAO,valor:'',hini:'07:00',hfim:'19:00'};
@@ -1253,6 +1286,7 @@ function editarModelo(id,localPreset){
     <p class="muted" style="margin:0 0 6px">Fica salvo para você usar sempre que quiser. Ex.: Hospital Tricentenário → Emergência pediátrica.</p>
     <label>Local</label><select id="m_local" onchange="localEscolhido(this);mostraExistentes(this.value)">${opcoesLocal(m.localId)}</select>
     <div id="m_existentes" class="muted" style="margin-top:6px"></div>
+    ${id?blocoLancados(m):''}
     <label>Nome do plantão</label><input id="m_nome" value="${esc(m.nome)}" placeholder="Ex.: Emergência pediátrica">
     <label>Cor</label><div class="cores" id="f_cores">${swatches(m.cor)}</div><input type="hidden" id="f_cor" value="${m.cor}">
     <label>Valor (R$)</label><input id="m_valor" inputmode="decimal" value="${m.valor||''}">
