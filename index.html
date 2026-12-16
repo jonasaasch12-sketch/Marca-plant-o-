@@ -228,7 +228,7 @@ fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 // Paleta escolhida por diferença de cor (ΔE2000 ≥ 20 entre qualquer par): nenhuma fica parecida com outra.
 // Mostrada em Ajustes: confirma se o aparelho já carregou a versão nova
-const VERSAO='2026.12.16-13 (plantões do mês nos locais)';
+const VERSAO='2026.12.16-14 (tipos de plantão)';
 const PALETA=[['Vermelho','#e11d2e'],['Laranja','#f97316'],['Amarelo','#facc15'],['Lima','#84cc16'],['Verde','#15803d'],
   ['Turquesa','#14b8a6'],['Azul-claro','#38bdf8'],['Azul','#007aff'],['Azul-marinho','#172554'],['Roxo','#7c3aed'],
   ['Magenta','#ff00ff'],['Rosa','#f9a8d4'],['Marrom','#8e5a2e'],['Vinho','#800000'],['Cinza','#9ca3af']];
@@ -636,9 +636,14 @@ function horasPlantao(p){const ms=parseDT(p.fim)-parseDT(p.inicio);return ms>0?m
 // Horas de um plantão cadastrado a partir do horário (19:00–07:00 = 12 h)
 function horasModelo(m){const [a,b]=[m.hini,m.hfim].map(h=>{const [x,y]=String(h||'0:0').split(':').map(Number);return x*60+(y||0);});let d=b-a;if(d<=0)d+=1440;return d/60;}
 function fmtHoras(h){const t=Math.round(h*60),hh=Math.floor(t/60),mm=t%60;return mm?`${hh}h${String(mm).padStart(2,'0')}`:`${hh}h`;}
+// Quantas vezes um tipo de plantão foi usado no mês visto (ligados a ele, ou antigos do mesmo local e nome)
+function usosNoMes(m){
+  return db.plantoes.filter(p=>doMes(p)&&(p.modeloId?p.modeloId===m.id:((p.localId||null)===(m.localId||null)&&chaveNome(p.nome)===chaveNome(m.nome)))).length;
+}
 function itemModelo(m){
+  const n=usosNoMes(m);
   return `<div class="item-modelo" onclick="editarModelo('${m.id}')" style="border-left:4px solid ${m.cor}">
-    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}</small></span>
+    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}${n?` · usado ${n}× em ${MESES[mes.getMonth()].toLowerCase()}`:''}</small></span>
     <span class="valor">${dinheiro(m.valor)}</span></div>`;
 }
 // Um plantão lançado, com a data; tocar abre o cadastro completo dele
@@ -671,16 +676,17 @@ function vLocais(){
         <div><small>Valor</small><b>${dinheiro(tot)}</b></div>
       </div>
       ${ps.length?`<div class="titulo-sec" style="margin:14px 0 2px">Plantões de ${MESES[mes.getMonth()].toLowerCase()}</div>${ps.slice().sort((a,b)=>a.inicio.localeCompare(b.inicio)).map(itemLancado).join('')}`:''}
-      <div class="titulo-sec" style="margin:14px 0 2px">Plantões cadastrados</div>
+      <div class="titulo-sec" style="margin:16px 0 0">Tipos de plantão</div>
+      <p class="muted" style="font-size:12.5px;margin:2px 0 0">Modelos para lançar mais rápido. Não têm data: os dias ficam nos plantões do mês, acima.</p>
       ${ms.length?ms.map(itemModelo).join(''):'<p class="muted" style="margin:6px 0">Nenhum plantão neste local ainda.</p>'}
-      <button class="btn soft" style="width:100%;margin-top:10px" onclick="editarModelo(null,'${l.id}')">${ic('mais')}Plantão em ${esc(l.nome)}</button>
+      <button class="btn soft" style="width:100%;margin-top:10px" onclick="editarModelo(null,'${l.id}')">${ic('mais')}Novo tipo de plantão em ${esc(l.nome)}</button>
     </div>`;
   }).join('');
   const semLocal=modelos.filter(m=>!m.localId);
   if(semLocal.length){
     h+=`<div class="card" style="cursor:default"><div class="nome" style="margin:0">Sem local</div>${semLocal.map(itemModelo).join('')}</div>`;
   }
-  h+=`<button class="btn" style="width:100%;margin-top:6px" onclick="editarModelo()">${ic('mais')}Plantão sem local</button>`;
+  h+=`<button class="btn" style="width:100%;margin-top:6px" onclick="editarModelo()">${ic('mais')}Novo tipo de plantão sem local</button>`;
   return h;
 }
 
@@ -846,7 +852,7 @@ function salvarPlantao(id){
       itens.push({c:'plantoes',obj});
     }
     if(g('f_salvarmod').checked){
-      const mod={id:uid(),nome:dados.nome,localId:dados.localId,cor:dados.cor,valor:dados.valor,
+      const mod={id:uid(),criadoEm:iso(new Date()),nome:dados.nome,localId:dados.localId,cor:dados.cor,valor:dados.valor,
         hini:ini.split('T')[1].slice(0,5),hfim:fim.split('T')[1].slice(0,5)};
       db.modelos=db.modelos||[];db.modelos.push(mod);
       itens.forEach(i=>{if(i.c==='plantoes')i.obj.modeloId=mod.id;});
@@ -1266,8 +1272,8 @@ function editarModelo(id,localPreset){
   const lp=localPreset?local(localPreset):null;
   const m=id?(db.modelos||[]).find(x=>x.id===id):{id:'',nome:'',localId:localPreset||'',cor:lp?lp.cor:COR_PADRAO,valor:'',hini:'07:00',hfim:'19:00'};
   abrirForm(`
-    <h2>${id?'Editar plantão cadastrado':'Cadastrar novo plantão'}</h2>
-    <p class="muted" style="margin:0 0 6px">Fica salvo para você usar sempre que quiser. Ex.: Hospital Tricentenário → Emergência pediátrica.</p>
+    <h2>${id?'Editar tipo de plantão':'Cadastrar novo plantão'}</h2>
+    <p class="muted" style="margin:0 0 6px">${id?`Modelo para lançar mais rápido; não tem data.${m.criadoEm?` Cadastrado em ${dataBR(m.criadoEm+'T00:00')}.`:''}`:'Fica salvo para você usar sempre que quiser. Ex.: Hospital Tricentenário → Emergência pediátrica.'}</p>
     <label>Local</label><select id="m_local" onchange="localEscolhido(this);mostraExistentes(this.value)">${opcoesLocal(m.localId)}</select>
     <div id="m_existentes" class="muted" style="margin-top:6px"></div>
     <label>Nome do plantão</label><input id="m_nome" value="${esc(m.nome)}" placeholder="Ex.: Emergência pediátrica">
@@ -1322,7 +1328,7 @@ function salvarModelo(id){
       n=afetados.length;
     }
   }
-  else{obj={id:uid(),...dados};db.modelos=db.modelos||[];db.modelos.push(obj);}
+  else{obj={id:uid(),...dados,criadoEm:iso(new Date())};db.modelos=db.modelos||[];db.modelos.push(obj);}
   itens.unshift({c:'modelos',obj});
   gravarSeguro(itens);
   fechar();render();
