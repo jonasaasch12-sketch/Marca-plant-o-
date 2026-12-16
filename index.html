@@ -164,6 +164,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--primary);box-shadow:0
 .acoes-swipe button{flex:1;border:0;color:#fff;font-weight:700;font-size:14px;cursor:pointer}
 .sw-pago{background:var(--ok)}
 .sw-del{background:var(--no)}
+.resumo-local{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:8px;margin-top:10px}
+.resumo-local div{background:var(--card-2);border-radius:12px;padding:8px 10px}
+.resumo-local small{display:block;font-size:11.5px;font-weight:600;color:var(--muted)}
+.resumo-local b{display:block;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .item-modelo{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;margin-top:8px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--card-2)}
 .grupo-local{font-weight:700;margin:14px 0 6px;padding-left:8px;border-left:4px solid var(--primary)}
 
@@ -216,7 +220,7 @@ fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 // Paleta escolhida por diferença de cor (ΔE2000 ≥ 20 entre qualquer par): nenhuma fica parecida com outra.
 // Mostrada em Ajustes: confirma se o aparelho já carregou a versão nova
-const VERSAO='2026.10.22-10 (como instalar)';
+const VERSAO='2026.12.16-11 (horas por local)';
 const PALETA=[['Vermelho','#e11d2e'],['Laranja','#f97316'],['Amarelo','#facc15'],['Lima','#84cc16'],['Verde','#15803d'],
   ['Turquesa','#14b8a6'],['Azul-claro','#38bdf8'],['Azul','#007aff'],['Azul-marinho','#172554'],['Roxo','#7c3aed'],
   ['Magenta','#ff00ff'],['Rosa','#f9a8d4'],['Marrom','#8e5a2e'],['Vinho','#800000'],['Cinza','#9ca3af']];
@@ -619,9 +623,14 @@ function vPagamentos(){
   return h;
 }
 
+// Horas de um plantão lançado (do início ao fim, atravessando a meia-noite se for o caso)
+function horasPlantao(p){const ms=parseDT(p.fim)-parseDT(p.inicio);return ms>0?ms/36e5:0;}
+// Horas de um plantão cadastrado a partir do horário (19:00–07:00 = 12 h)
+function horasModelo(m){const [a,b]=[m.hini,m.hfim].map(h=>{const [x,y]=String(h||'0:0').split(':').map(Number);return x*60+(y||0);});let d=b-a;if(d<=0)d+=1440;return d/60;}
+function fmtHoras(h){const t=Math.round(h*60),hh=Math.floor(t/60),mm=t%60;return mm?`${hh}h${String(mm).padStart(2,'0')}`:`${hh}h`;}
 function itemModelo(m){
   return `<div class="item-modelo" onclick="editarModelo('${m.id}')" style="border-left:4px solid ${m.cor}">
-    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim}</small></span>
+    <span><b>${esc(m.nome)}</b><br><small class="muted">${m.hini} – ${m.hfim} · ${fmtHoras(horasModelo(m))}</small></span>
     <span class="valor">${dinheiro(m.valor)}</span></div>`;
 }
 function vLocais(){
@@ -635,11 +644,16 @@ function vLocais(){
   h+=db.locais.map(l=>{
     const ps=db.plantoes.filter(p=>p.localId===l.id&&doMes(p));
     const tot=ps.reduce((s,p)=>s+Number(p.valor||0),0);
+    const horas=ps.reduce((s,p)=>s+horasPlantao(p),0);
     const ms=modelos.filter(m=>m.localId===l.id);
     return `<div class="card" style="border-left:5px solid ${l.cor};cursor:default">
       <div class="linha"><span class="nome" style="margin:0;cursor:pointer" onclick="editarLocal('${l.id}')">${esc(l.nome)}</span>
       <button class="chip" onclick="abrirResumo('${l.id}')">${ic('nota')}Nota</button></div>
-      <div class="muted" style="margin-top:4px">${MESES[mes.getMonth()]}: ${ps.length} ${ps.length===1?'plantão lançado':'plantões lançados'} · ${dinheiro(tot)}</div>
+      <div class="resumo-local">
+        <div><small>Plantões</small><b>${ps.length}</b></div>
+        <div><small>Horas</small><b>${fmtHoras(horas)}</b></div>
+        <div><small>Valor</small><b>${dinheiro(tot)}</b></div>
+      </div>
       <div class="titulo-sec" style="margin:14px 0 2px">Plantões cadastrados</div>
       ${ms.length?ms.map(itemModelo).join(''):'<p class="muted" style="margin:6px 0">Nenhum plantão neste local ainda.</p>'}
       <button class="btn soft" style="width:100%;margin-top:10px" onclick="editarModelo(null,'${l.id}')">${ic('mais')}Plantão em ${esc(l.nome)}</button>
